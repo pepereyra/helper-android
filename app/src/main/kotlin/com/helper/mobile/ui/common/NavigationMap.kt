@@ -78,6 +78,7 @@ fun NavigationMap(
 
 private class NavigationMapState(val map: MapView) {
     private var framedRoute: List<GeoPoint>? = null
+    private var framedGap: Double? = null
     private var wasTraveling = false
 
     fun show(rider: GeoPoint, me: GeoPoint?, route: List<GeoPoint>, traveling: Boolean) {
@@ -113,10 +114,17 @@ private class NavigationMapState(val map: MapView) {
         whenLaidOut {
             if (traveling && me != null) {
                 follow(me, heading ?: 0f)
-            } else if (!traveling && (wasTraveling || framedRoute != line)) {
-                // Se encuadra solo cuando cambia la ruta: si no, el mapa saltaría con cada lectura del GPS.
-                overview(line + listOfNotNull(me, rider))
-                framedRoute = line
+            } else if (!traveling) {
+                // Se vuelve a encuadrar cuando cambia la ruta o cuando la distancia entre los dos cambió bastante
+                // (así el zoom acompaña la cercanía); no con cada lectura del GPS, para que el mapa no salte.
+                val gap = me?.distanceTo(rider)
+                val last = framedGap
+                val gapChanged = gap != null && (last == null || kotlin.math.abs(gap - last) > maxOf(50.0, last * 0.25))
+                if (wasTraveling || framedRoute != line || gapChanged) {
+                    overview(line + listOfNotNull(me, rider))
+                    framedRoute = line
+                    framedGap = gap
+                }
             }
             wasTraveling = traveling
         }
@@ -133,15 +141,7 @@ private class NavigationMapState(val map: MapView) {
     private fun overview(points: List<GeoPoint>) {
         map.setMapCenterOffset(0, 0)
         map.mapOrientation = 0f
-        if (points.size == 1) {
-            map.controller.setZoom(OVERVIEW_MAX_ZOOM - 1)
-            map.controller.setCenter(points.first().toOsm())
-            return
-        }
-        val box = BoundingBox.fromGeoPoints(points.map { it.toOsm() })
-        // Margen generoso: la flecha y el pin tienen que verse enteros aunque estén en la punta del camino.
-        map.zoomToBoundingBox(box.increaseByScale(1.2f), false, 160)
-        if (map.zoomLevelDouble > OVERVIEW_MAX_ZOOM) map.controller.setZoom(OVERVIEW_MAX_ZOOM)
+        frameAround(map, points, maxZoom = OVERVIEW_MAX_ZOOM)
     }
 
     private fun whenLaidOut(block: () -> Unit) {
@@ -219,3 +219,30 @@ private fun arrow(context: Context): Drawable {
     canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; style = Paint.Style.FILL })
     return BitmapDrawable(context.resources, bitmap)
 }
+
+/** A menos de esta distancia, el mecánico y el repartidor se muestran como un solo lugar, con zoom de calle. */
+private const val SAME_PLACE_METERS = 50.0
+private const val STREET_ZOOM = 17.5
+private const val MIN_FRAME_ZOOM = 12.0
+
+/**
+ * Encuadra los puntos con margen y el zoom según qué tan cerca están: lejos, se ven todos; cerca, se acerca hasta
+ * [maxZoom]. Si están prácticamente en el mismo lugar, centra con zoom de calle: un encuadre de tamaño cero haría
+ * que el mapa se aleje hasta mostrar el mundo entero.
+ */
+internal fun frameAround(map: MapView, points: List<GeoPoint>, maxZoom: Double) {
+    if (points.isEmpty()) return
+    val first = points.first()
+    val spread = points.maxOf { it.distanceTo(first) }
+    if (points.size == 1 || spread < SAME_PLACE_METERS) {
+        map.controller.setZoom(minOf(STREET_ZOOM, maxZoom))
+        map.controller.setCenter(
+            GeoPoint(points.map { it.latitude }.average(), points.map { it.longitude }.average()).toOsm(),
+        )
+        return
+    }
+    val box = BoundingBox.fromGeoPoints(points.map { it.toOsm() })
+    map.zoomToBoundingBox(box.increaseByScale(1.2f), false, 160)
+    map.controller.setZoom(map.zoomLevelDouble.coerceIn(MIN_FRAME_ZOOM, maxZoom))
+}
+
