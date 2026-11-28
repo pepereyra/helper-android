@@ -54,6 +54,9 @@ interface HelperApi {
     @PATCH("mechanic/api/mechanics/{id}/availability")
     suspend fun availability(@Path("id") id: String, @Body body: AvailabilityRequest): Response<Unit>
 
+    @GET("assistance/api/clients/{clientId}/vehicles")
+    suspend fun vehicles(@Path("clientId") clientId: String): Response<List<VehicleResponse>>
+
     @POST("assistance/api/clients/{clientId}/vehicles")
     suspend fun registerVehicle(
         @Path("clientId") clientId: String,

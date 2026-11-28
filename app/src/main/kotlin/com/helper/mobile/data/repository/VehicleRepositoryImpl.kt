@@ -1,5 +1,8 @@
 package com.helper.mobile.data.repository
 
+import com.helper.mobile.data.remote.reason
+import com.helper.mobile.domain.repository.RemoteActionResult
+import com.helper.mobile.data.local.VehicleEntity
 import com.helper.mobile.data.local.VehicleDao
 import com.helper.mobile.data.local.toDomain
 import com.helper.mobile.data.local.toEntity
@@ -31,6 +34,36 @@ class VehicleRepositoryImpl @Inject constructor(
     override suspend fun save(vehicle: Vehicle) {
         dao.upsert(vehicle.toEntity(remoteId = dao.find(vehicle.id)?.remoteId))
         ensureRegistered(vehicle.id)
+    }
+
+    /**
+     * Los vehículos que la cuenta ya tiene en el servidor (por ejemplo, cargados desde otro teléfono o antes de
+     * cerrar sesión). Se actualizan los conocidos y se agregan los nuevos; los que todavía no se subieron quedan.
+     */
+    override suspend fun refresh(): RemoteActionResult {
+        val clientId = session.currentSession()?.userId ?: return RemoteActionResult.Rejected("Sesión vencida")
+        return when (val result = apiCall { api.vehicles(clientId) }) {
+            is ApiResult.Success -> {
+                result.body.forEach { remote ->
+                    val type = remote.type ?: return@forEach
+                    val local = dao.findByRemoteId(remote.id)
+                    dao.upsert(
+                        VehicleEntity(
+                            id = local?.id ?: remote.id,
+                            remoteId = remote.id,
+                            type = type,
+                            brand = remote.brand.orEmpty(),
+                            model = remote.model.orEmpty(),
+                            color = remote.color,
+                            plate = remote.plate,
+                        ),
+                    )
+                }
+                RemoteActionResult.Done
+            }
+            ApiResult.NoConnection -> RemoteActionResult.NoConnection
+            is ApiResult.HttpError -> RemoteActionResult.Rejected(result.reason())
+        }
     }
 
     /** Devuelve el id del backend, registrándolo si hace falta; null si no hay conexión. */

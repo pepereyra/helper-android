@@ -56,7 +56,7 @@ data class RequestForm(
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class RiderViewModel @Inject constructor(
-    vehicleRepository: VehicleRepository,
+    private val vehicleRepository: VehicleRepository,
     connectivity: Connectivity,
     private val assistances: AssistanceRepository,
     private val problemsCatalog: ProblemCatalogRepository,
@@ -235,6 +235,26 @@ class RiderViewModel @Inject constructor(
         requestHelp()
     }
 
+    /** True mientras se traen los vehículos del servidor. */
+    val refreshingVehicles = MutableStateFlow(false)
+
+    /** [quiet]: al entrar no se avisa si falla (sin red se siguen viendo los guardados en el teléfono). */
+    fun refreshVehicles(quiet: Boolean = false) {
+        if (refreshingVehicles.value) return
+        refreshingVehicles.value = true
+        viewModelScope.launch {
+            val result = vehicleRepository.refresh()
+            if (!quiet) {
+                vehicleError.value = when (result) {
+                    RemoteActionResult.Done -> null
+                    RemoteActionResult.NoConnection -> "Sin conexión: se muestran los vehículos guardados en el teléfono."
+                    is RemoteActionResult.Rejected -> "No se pudieron actualizar los vehículos. Probá de nuevo."
+                }
+            }
+            refreshingVehicles.value = false
+        }
+    }
+
     /** Error del alta de vehículo: va aparte para que no se mezcle con los avisos del pedido. */
     val vehicleError = MutableStateFlow<String?>(null)
     fun dismissVehicleError() { vehicleError.value = null }
@@ -378,6 +398,12 @@ class RiderViewModel @Inject constructor(
 
     fun logout() {
         viewModelScope.launch { auth.logout() }
+    }
+
+    init {
+        // Al final de la clase, cuando ya están creados todos los estados: al entrar se traen los vehículos de la
+        // cuenta, que pueden haberse cargado antes de cerrar sesión o desde otro teléfono.
+        refreshVehicles(quiet = true)
     }
 }
 
