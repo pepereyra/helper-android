@@ -2,6 +2,10 @@
 
 package com.helper.mobile.ui.rider
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.Icons
 import com.helper.mobile.ui.common.ScreenTitle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -44,13 +48,27 @@ import com.helper.mobile.ui.common.label
 @Composable
 fun VehiclesScreen(onAddVehicle: () -> Unit, viewModel: RiderViewModel = hiltViewModel()) {
     val vehicles by viewModel.vehicles.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshingVehicles.collectAsStateWithLifecycle()
+    val error by viewModel.vehicleError.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refreshVehicles(quiet = true) }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ScreenTitle("Mis vehículos")
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ScreenTitle("Mis vehículos", modifier = Modifier.weight(1f))
+            TextButton(onClick = { viewModel.refreshVehicles() }, enabled = !refreshing) {
+                Icon(Icons.Filled.Refresh, contentDescription = null)
+                Text(if (refreshing) " Actualizando…" else " Actualizar")
+            }
+        }
+        error?.let { ErrorCard(it, onDismiss = viewModel::dismissVehicleError) }
         Column(
             modifier = Modifier
                 .weight(1f)

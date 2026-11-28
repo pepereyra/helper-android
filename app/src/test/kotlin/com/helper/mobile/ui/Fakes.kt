@@ -95,6 +95,7 @@ class FakeVehicles(vararg vehicles: Vehicle) : VehicleRepository {
     override suspend fun save(vehicle: Vehicle) {
         all.value = all.value + vehicle
     }
+    override suspend fun refresh() = com.helper.mobile.domain.repository.RemoteActionResult.Done
 }
 
 class NoNearby : NearbyMechanicsRepository {

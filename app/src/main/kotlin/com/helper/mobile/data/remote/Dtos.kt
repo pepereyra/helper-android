@@ -52,7 +52,14 @@ data class CreateVehicleRequest(
 )
 
 @Serializable
-data class VehicleResponse(val id: String)
+data class VehicleResponse(
+    val id: String,
+    val type: String? = null,
+    val brand: String? = null,
+    val model: String? = null,
+    val color: String? = null,
+    val plate: String? = null,
+)
 
 /** Mismo cuerpo que POST /api/assistances del backend, más clientCreatedAt (B6). */
 @Serializable

@@ -14,6 +14,9 @@ interface VehicleDao {
     @Query("SELECT * FROM vehicles WHERE id = :id")
     suspend fun find(id: String): VehicleEntity?
 
+    @Query("SELECT * FROM vehicles WHERE remoteId = :remoteId")
+    suspend fun findByRemoteId(remoteId: String): VehicleEntity?
+
     @Upsert
     suspend fun upsert(vehicle: VehicleEntity)
 }

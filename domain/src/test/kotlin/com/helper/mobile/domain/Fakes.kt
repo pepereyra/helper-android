@@ -51,6 +51,7 @@ class FakeVehicles(vararg initial: Vehicle) : VehicleRepository {
     override suspend fun save(vehicle: Vehicle) {
         state.value = state.value.filterNot { it.id == vehicle.id } + vehicle
     }
+    override suspend fun refresh() = com.helper.mobile.domain.repository.RemoteActionResult.Done
 }
 
 class FakeProblems : ProblemCatalogRepository {

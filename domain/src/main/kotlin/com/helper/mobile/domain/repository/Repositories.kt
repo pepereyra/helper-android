@@ -26,6 +26,8 @@ interface VehicleRepository {
     fun observeVehicles(): Flow<List<Vehicle>>
     suspend fun findById(id: String): Vehicle?
     suspend fun save(vehicle: Vehicle)
+    /** Trae los vehículos de la cuenta desde el servidor y los guarda en el teléfono (por ejemplo, después de entrar). */
+    suspend fun refresh(): RemoteActionResult
 }
 
 interface ProblemCatalogRepository {
