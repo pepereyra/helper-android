@@ -137,6 +137,8 @@ class FakeJobs(
     val calls = mutableListOf<String>()
     override suspend fun active(): ActiveJobResult =
         ActiveJobResult.Known(null)
+    override suspend fun current(assistanceId: String): ActiveJobResult =
+        ActiveJobResult.Known(null)
     override suspend fun start(assistanceId: String): JobActionResult {
         calls += "start:$assistanceId"
         return result

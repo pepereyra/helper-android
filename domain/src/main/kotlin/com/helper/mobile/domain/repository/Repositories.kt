@@ -191,6 +191,11 @@ sealed interface ActiveJobResult {
 interface JobRepository {
     /** El trabajo abierto (aceptado o en curso) según el servidor; sirve para recuperarlo al abrir la app. */
     suspend fun active(): ActiveJobResult
+    /**
+     * Cómo está ahora en el servidor un trabajo puntual, aunque ya esté terminado o cancelado. [ActiveJobResult.Known]
+     * trae null si el pedido ya no figura entre los del mecánico.
+     */
+    suspend fun current(assistanceId: String): ActiveJobResult
     suspend fun start(assistanceId: String): JobActionResult
     suspend fun complete(assistanceId: String): JobActionResult
 }

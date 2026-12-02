@@ -70,6 +70,7 @@ import com.helper.mobile.domain.repository.MechanicStatusRepository
 import com.helper.mobile.domain.repository.OfferRepository
 import com.helper.mobile.domain.usecase.TakeOfferUseCase
 import com.helper.mobile.ui.common.ErrorCard
+import com.helper.mobile.ui.common.NoticeCard
 import com.helper.mobile.ui.common.OfflineBanner
 import com.helper.mobile.ui.common.asDistance
 import com.helper.mobile.ui.common.asHour
@@ -105,6 +106,8 @@ class MechanicViewModel @Inject constructor(
     val online: StateFlow<Boolean> =
         connectivity.isOnline.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
     val message = MutableStateFlow<String?>(null)
+    /** Aviso de que el pedido cambió en el servidor; la pantalla ya muestra el estado nuevo, no es un error. */
+    val notice = MutableStateFlow<String?>(null)
     /** El pedido que tomó: se recupera del servidor al abrir la app, así no se pierde si se cierra. */
     val job = MutableStateFlow<MechanicJob?>(null)
     val advancing = MutableStateFlow(false)
@@ -127,35 +130,64 @@ class MechanicViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             loadProfile()
-            // Las ofertas se refrescan cada 10 segundos mientras la pantalla está abierta. Si hay un trabajo
-            // abierto, se revisa que siga activo: el repartidor pudo haberlo cancelado.
+            // Sin trabajo abierto, las ofertas se refrescan cada 5 segundos. Con un trabajo abierto se revisa cada
+            // 3 segundos cómo sigue en el servidor (el repartidor pudo cancelarlo, o se avanzó desde otro teléfono
+            // con la misma cuenta), así los botones no quedan mostrando un paso que ya pasó.
             while (isActive) {
-                if (online.value) {
-                    offerRepository.refresh()
+                // Mientras se avisa un paso no se pisa la pantalla con una lectura vieja del servidor.
+                if (online.value && !advancing.value) {
+                    if (job.value == null) offerRepository.refresh()
                     syncJob()
                 }
-                delay(10_000)
+                delay(if (job.value.isOpen()) JOB_POLL_MS else OFFERS_POLL_MS)
             }
         }
     }
 
-    private suspend fun syncJob() {
+    private fun MechanicJob?.isOpen() =
+        this != null && (status == AssistanceStatus.MATCHED || status == AssistanceStatus.IN_PROGRESS)
+
+    /**
+     * Trae del servidor cómo está el trabajo que se muestra (o el abierto, si no se muestra ninguno) y actualiza la
+     * pantalla. Devuelve true si algo cambió; false si sigue igual o no se pudo saber (sin conexión).
+     */
+    private suspend fun syncJob(): Boolean {
         val shown = job.value
-        if (shown?.status == AssistanceStatus.COMPLETED) return
-        val result = jobs.active()
-        if (result !is ActiveJobResult.Known) return
+        // Un trabajo terminado queda en pantalla hasta que el mecánico vuelve a los pedidos.
+        if (shown?.status == AssistanceStatus.COMPLETED) return false
+        val result = if (shown != null) jobs.current(shown.assistanceId) else jobs.active()
+        if (result !is ActiveJobResult.Known) return false
         val current = result.job
-        when {
-            current == null && shown != null -> {
+        if (shown == null) {
+            if (current == null) return false
+            showJob(current)
+            return true
+        }
+        return when {
+            current == null || !(current.isOpen() || current.status == AssistanceStatus.COMPLETED) -> {
                 stopNavigation()
                 job.value = null
-                message.value = "El pedido ya no está activo: puede que el repartidor lo haya cancelado."
+                notice.value = "El pedido ya no está activo: puede que el repartidor lo haya cancelado."
+                true
             }
-            current != null && (shown == null || shown.assistanceId != current.assistanceId || shown.status != current.status) -> {
-                job.value = current
-                if (current.status == AssistanceStatus.MATCHED) startNavigation(current) else stopNavigation()
+            current.status != shown.status -> {
+                showJob(current)
+                notice.value = current.status.changedNotice()
+                true
             }
+            else -> false
         }
+    }
+
+    private fun showJob(current: MechanicJob) {
+        job.value = current
+        if (current.status == AssistanceStatus.MATCHED) startNavigation(current) else stopNavigation()
+    }
+
+    private fun AssistanceStatus.changedNotice(): String? = when (this) {
+        AssistanceStatus.IN_PROGRESS -> "El trabajo ya figura como empezado. Te mostramos cómo sigue."
+        AssistanceStatus.COMPLETED -> "El trabajo ya figura como terminado."
+        else -> null
     }
 
     fun take(offer: Offer) {
@@ -173,7 +205,18 @@ class MechanicViewModel @Inject constructor(
                     startNavigation(taken)
                     null
                 }
-                AcceptResult.AlreadyTaken -> "Otro mecánico ya lo tomó."
+                AcceptResult.AlreadyTaken -> {
+                    // Puede que lo haya tomado esta misma cuenta desde otro teléfono: en ese caso se muestra el
+                    // trabajo en vez de decir que lo tomó otro.
+                    syncJob()
+                    if (job.value?.assistanceId == offer.assistanceId) {
+                        notice.value = "Este pedido ya lo tenías tomado. Te mostramos el trabajo."
+                        null
+                    } else {
+                        offerRepository.refresh()
+                        "Otro mecánico ya lo tomó."
+                    }
+                }
                 AcceptResult.NotAllowed -> {
                     // El servidor no lo ve aprobado: un token nuevo trae el estado real y, si hace falta,
                     // la app vuelve a la pantalla de revisión.
@@ -289,10 +332,9 @@ class MechanicViewModel @Inject constructor(
                     null
                 }
                 JobActionResult.NoConnection -> "Sin conexión. Probá de nuevo cuando vuelva la señal."
-                is JobActionResult.Conflict -> {
-                    syncJob()
-                    "El pedido cambió mientras tanto. ${result.reason}"
-                }
+                // 409: el pedido ya no estaba en el paso que mostraba la pantalla. Se trae el estado real y se
+                // muestra ese, con un aviso en vez de un error.
+                is JobActionResult.Conflict -> if (syncJob()) null else "El pedido cambió mientras tanto. ${result.reason}"
                 is JobActionResult.Failed -> result.reason
             }
             advancing.value = false
@@ -303,6 +345,8 @@ class MechanicViewModel @Inject constructor(
     fun closeJob() {
         stopNavigation()
         job.value = null
+        notice.value = null
+        viewModelScope.launch { if (online.value) offerRepository.refresh() }
     }
 
     fun pass(offer: Offer) {
@@ -313,8 +357,17 @@ class MechanicViewModel @Inject constructor(
         message.value = null
     }
 
+    fun dismissNotice() {
+        notice.value = null
+    }
+
     fun logout() {
         viewModelScope.launch { auth.logout() }
+    }
+
+    private companion object {
+        const val OFFERS_POLL_MS = 5_000L
+        const val JOB_POLL_MS = 3_000L
     }
 }
 
@@ -325,6 +378,7 @@ fun MechanicOffersScreen(onOpenJob: () -> Unit, viewModel: MechanicViewModel = h
     val offers by viewModel.offers.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
     val job by viewModel.job.collectAsStateWithLifecycle()
     val available by viewModel.available.collectAsStateWithLifecycle()
     val changing by viewModel.changingAvailability.collectAsStateWithLifecycle()
@@ -347,6 +401,7 @@ fun MechanicOffersScreen(onOpenJob: () -> Unit, viewModel: MechanicViewModel = h
         }
         if (!online) OfflineBanner("Sin conexión. No podés tomar pedidos hasta que vuelva la señal.")
         message?.let { ErrorCard(it, onDismiss = viewModel::dismissMessage) }
+        notice?.let { NoticeCard(it, onDismiss = viewModel::dismissNotice) }
         job?.let {
             // Con un trabajo abierto no se muestran otros pedidos: primero hay que terminarlo.
             Card(Modifier.fillMaxWidth()) {
@@ -392,6 +447,7 @@ fun MechanicOffersScreen(onOpenJob: () -> Unit, viewModel: MechanicViewModel = h
 fun MechanicJobScreen(onBackToOffers: () -> Unit, viewModel: MechanicViewModel = hiltViewModel()) {
     val online by viewModel.online.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
     val job by viewModel.job.collectAsStateWithLifecycle()
     val me by viewModel.myLocation.collectAsStateWithLifecycle()
     val kind by viewModel.kind.collectAsStateWithLifecycle()
@@ -405,6 +461,7 @@ fun MechanicJobScreen(onBackToOffers: () -> Unit, viewModel: MechanicViewModel =
         ScreenTitle("Trabajo")
         if (!online) OfflineBanner("Sin conexión. Vas a poder avisar el avance cuando vuelva la señal.")
         message?.let { ErrorCard(it, onDismiss = viewModel::dismissMessage) }
+        notice?.let { NoticeCard(it, onDismiss = viewModel::dismissNotice) }
         val current = job
         if (current == null) {
             Text("No tenés un trabajo en curso.", style = MaterialTheme.typography.titleMedium)
