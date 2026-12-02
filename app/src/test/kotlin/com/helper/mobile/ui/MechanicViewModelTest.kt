@@ -2,10 +2,13 @@ package com.helper.mobile.ui
 
 import com.helper.mobile.domain.model.AssistanceStatus
 import com.helper.mobile.domain.model.GeoPoint
+import com.helper.mobile.domain.model.MechanicJob
 import com.helper.mobile.domain.model.MechanicKind
 import com.helper.mobile.domain.model.Offer
 import com.helper.mobile.domain.model.VehicleType
 import com.helper.mobile.domain.repository.AcceptResult
+import com.helper.mobile.domain.repository.JobActionResult
+import com.helper.mobile.domain.repository.JobRepository
 import com.helper.mobile.domain.repository.MechanicState
 import com.helper.mobile.domain.usecase.AdvanceJobUseCase
 import com.helper.mobile.domain.usecase.TakeOfferUseCase
@@ -32,8 +35,7 @@ class MechanicViewModelTest {
     private val status = FakeMechanicStatus(null)
     private val routes = RecordingRoutes()
 
-    private fun viewModel(): MechanicViewModel {
-        val jobs = NoActiveJob()
+    private fun viewModel(jobs: JobRepository = NoActiveJob()): MechanicViewModel {
         return MechanicViewModel(
             offerRepository = offers,
             takeOffer = TakeOfferUseCase(offers, ApprovedMechanicSession()),
@@ -97,5 +99,71 @@ class MechanicViewModelTest {
 
         assertNull(vm.job.value)
         assertEquals("Otro mecánico ya lo tomó.", vm.message.value)
+    }
+
+    private val takenJob = MechanicJob("a-1", "Pinchadura", VehicleType.BICYCLE, rider, AssistanceStatus.MATCHED)
+
+    @Test
+    fun aStepChangedElsewhereShowsUpWithinSeconds() {
+        val server = ServerJobs(takenJob)
+        val vm = viewModel(server)
+        main.runCurrent()
+        assertEquals(AssistanceStatus.MATCHED, vm.job.value?.status)
+
+        // Otro teléfono con la misma cuenta empieza el trabajo: la app se entera en el próximo sondeo (3 s).
+        server.onServer = takenJob.copy(status = AssistanceStatus.IN_PROGRESS)
+        main.advanceTimeBy(3_001)
+
+        assertEquals(AssistanceStatus.IN_PROGRESS, vm.job.value?.status)
+        assertNull(vm.message.value)
+    }
+
+    @Test
+    fun aConflictShowsTheCurrentStateInsteadOfAnError() {
+        val server = ServerJobs(takenJob)
+        val vm = viewModel(server)
+        main.runCurrent()
+
+        // La pantalla todavía muestra "Llegué, empezar el trabajo", pero en el servidor ya está en curso.
+        server.onServer = takenJob.copy(status = AssistanceStatus.IN_PROGRESS)
+        server.stepResult = JobActionResult.Conflict("La asistencia no está en estado MATCHED.")
+        vm.advance()
+        main.runCurrent()
+
+        assertEquals(AssistanceStatus.IN_PROGRESS, vm.job.value?.status)
+        assertNull("no es un error", vm.message.value)
+        assertEquals("El trabajo ya figura como empezado. Te mostramos cómo sigue.", vm.notice.value)
+    }
+
+    @Test
+    fun aConflictBecauseTheRiderCancelledClearsTheJob() {
+        val server = ServerJobs(takenJob)
+        val vm = viewModel(server)
+        main.runCurrent()
+
+        server.onServer = takenJob.copy(status = AssistanceStatus.CANCELLED)
+        server.stepResult = JobActionResult.Conflict("La asistencia fue cancelada.")
+        vm.advance()
+        main.runCurrent()
+
+        assertNull(vm.job.value)
+        assertNull(vm.message.value)
+        assertEquals("El pedido ya no está activo: puede que el repartidor lo haya cancelado.", vm.notice.value)
+    }
+
+    @Test
+    fun anOfferAlreadyTakenByThisSameAccountOpensTheJob() {
+        val server = ServerJobs()
+        offers.acceptResult = AcceptResult.AlreadyTaken
+        val vm = viewModel(server)
+        main.runCurrent()
+
+        // Lo tomó esta misma cuenta desde otro teléfono justo antes.
+        server.onServer = takenJob
+        vm.take(offer)
+        main.runCurrent()
+
+        assertEquals("a-1", vm.job.value?.assistanceId)
+        assertNull(vm.message.value)
     }
 }

@@ -3,6 +3,8 @@ package com.helper.mobile.ui
 import com.helper.mobile.data.network.Connectivity
 import com.helper.mobile.domain.model.Assistance
 import com.helper.mobile.domain.model.GeoPoint
+import com.helper.mobile.domain.model.MechanicJob
+import com.helper.mobile.domain.model.AssistanceStatus
 import com.helper.mobile.domain.model.NearbyMechanic
 import com.helper.mobile.domain.model.Offer
 import com.helper.mobile.domain.model.Role
@@ -84,8 +86,26 @@ class RecordingRoutes : RouteRepository {
 
 class NoActiveJob : JobRepository {
     override suspend fun active() = ActiveJobResult.Known(null)
+    override suspend fun current(assistanceId: String) = ActiveJobResult.Known(null)
     override suspend fun start(assistanceId: String) = JobActionResult.NoConnection
     override suspend fun complete(assistanceId: String) = JobActionResult.NoConnection
+}
+
+/**
+ * El trabajo como lo tiene el servidor. Las pruebas lo cambian "desde otro lado" (otro teléfono con la misma
+ * cuenta, el repartidor) para ver cuánto tarda la app en enterarse.
+ */
+class ServerJobs(var onServer: MechanicJob? = null) : JobRepository {
+    /** Lo que responde el servidor al avisar un paso; por defecto, el paso vale. */
+    var stepResult: JobActionResult? = null
+    override suspend fun active() =
+        ActiveJobResult.Known(onServer?.takeIf { it.status == AssistanceStatus.MATCHED || it.status == AssistanceStatus.IN_PROGRESS })
+    override suspend fun current(assistanceId: String) =
+        ActiveJobResult.Known(onServer?.takeIf { it.assistanceId == assistanceId })
+    override suspend fun start(assistanceId: String) = step(AssistanceStatus.IN_PROGRESS)
+    override suspend fun complete(assistanceId: String) = step(AssistanceStatus.COMPLETED)
+    private fun step(next: AssistanceStatus): JobActionResult =
+        stepResult ?: JobActionResult.Done(next).also { onServer = onServer?.copy(status = next) }
 }
 
 class FakeVehicles(vararg vehicles: Vehicle) : VehicleRepository {

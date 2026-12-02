@@ -32,6 +32,12 @@ class JobRepositoryImpl @Inject constructor(
             else -> ActiveJobResult.Unknown
         }
 
+    override suspend fun current(assistanceId: String): ActiveJobResult =
+        when (val result = apiCall { api.myAssistances() }) {
+            is ApiResult.Success -> ActiveJobResult.Known(result.body.firstOrNull { it.id == assistanceId }?.toJob())
+            else -> ActiveJobResult.Unknown
+        }
+
     override suspend fun start(assistanceId: String): JobActionResult = advance { api.start(assistanceId) }
 
     override suspend fun complete(assistanceId: String): JobActionResult = advance { api.complete(assistanceId) }

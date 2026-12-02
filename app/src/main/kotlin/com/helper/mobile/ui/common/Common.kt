@@ -96,6 +96,24 @@ fun ErrorCard(text: String, onDismiss: () -> Unit, onRetry: (() -> Unit)? = null
     }
 }
 
+/** Aviso informativo, no un error: por ejemplo, que el pedido cambió y ya se muestra cómo está ahora. */
+@Composable
+fun NoticeCard(text: String, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            TextButton(onClick = onDismiss) { Text("Entendido") }
+        }
+    }
+}
+
 /** E1 · Cargando: bloques grises con la forma de la pantalla, en vez de una pantalla en blanco. */
 @Composable
 fun LoadingSkeleton(modifier: Modifier = Modifier) {
