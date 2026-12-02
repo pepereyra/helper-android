@@ -28,7 +28,6 @@ import com.helper.mobile.domain.model.GeoPoint
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.util.BoundingBox
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
@@ -146,15 +145,8 @@ private fun show(map: MapView, pins: List<MapPin>, route: List<GeoPoint>, focus:
 }
 
 private fun frame(map: MapView, points: List<GeoPoint>) {
-    if (points.size == 1) {
-        map.controller.setZoom(SINGLE_PIN_ZOOM)
-        map.controller.setCenter(points.first().toOsm())
-        return
-    }
-    val box = BoundingBox.fromGeoPoints(points.map { it.toOsm() })
-    // Margen para que los pines no queden pegados al borde; con pines muy juntos no se acerca de más.
-    map.zoomToBoundingBox(box.increaseByScale(1.4f), false, 160)
-    if (map.zoomLevelDouble > 17.0) map.controller.setZoom(17.0)
+    // Mismo criterio que la navegación: el zoom acompaña la cercanía y nunca se va al mapa del mundo.
+    frameAround(map, points, maxZoom = 17.0)
 }
 
 internal fun tinted(context: Context, color: Int): Drawable? =
