@@ -7,6 +7,7 @@ Trabajo Práctico Obligatorio de **Desarrollo de Aplicaciones I** (UADE, 2026).
 - **Integrante:** Pedro Pereyra, con todos los roles: arquitectura, UI/UX, persistencia, integración, testing y documentación.
 - **Estado:** entrega final de implementación. La preentrega de análisis y diseño fue aprobada con devolución, y esa devolución está incorporada (ver [Cambios respecto de la preentrega](#cambios-respecto-de-la-preentrega)).
 - **Diseño en Figma:** https://www.figma.com/design/a2JwsgaQa5AQpH7jMkVZvw
+- **Video de la demo:** [docs/demo/demo_helper.mp4](docs/demo/demo_helper.mp4) (recorrido de RF01 a RF04 y el modo sin conexión, con dos emuladores contra el backend local)
 - **Backend que consume:** https://github.com/pepereyra/mechanic-helper (microservicios Spring Boot de Desarrollo de Aplicaciones II)
 
 ## El problema
@@ -146,6 +147,7 @@ El APK de debug también queda como artefacto en cada corrida de CI (Actions, "A
 - **Tráfico sin cifrar.** La app usa HTTP sin TLS contra el backend local o de laboratorio. En producción iría HTTPS.
 - **Sin notificaciones push.** El mecánico ve las ofertas nuevas al refrescar la pantalla o al volver a ella.
 - **Teléfono del mecánico.** Los mecánicos registrados antes de que se agregara el teléfono no lo tienen, y para ellos no aparece "Llamar".
+- **Ruta por calle.** El backend calcula la ruta con OpenRouteService, que el 24/11/2026 cambió su dominio de `api.openrouteservice.org` a `api.heigit.org`. Hasta que el `docker-compose.yml` del backend pase `ORS_BASE_URL`, la ruta se muestra en línea recta (el respaldo previsto), como se ve en el video.
 - **Administración.** Aprobar mecánicos se hace desde la consola web del backend, no desde la app.
 - **Pagos.** No hay pagos dentro de la app.
 
